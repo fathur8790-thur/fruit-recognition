@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#3572EF</color>
+    <color name="brand_primary_variant">#050C9C</color>
+    <color name="brand_accent">#3ABEF9</color>
+    <color name="screen_background">#12151E</color>
+    <color name="card_background">#1C2130</color>
+    <color name="image_placeholder_bg">#242B3D</color>
+    <color name="text_primary">#F3F4F6</color>
+    <color name="text_secondary">#CBD5E1</color>
+</resources>

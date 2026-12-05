@@ -1,3 +1,38 @@
 <resources>
     <string name="app_name">FruitSnap</string>
+    <string name="label_fruit">Buah:</string>
+    <string name="label_benefits">Manfaat:</string>
+    <string name="label_side_effects">Efek Samping:</string>
+    <string name="placeholder_result">Belum ada gambar</string>
+    <string name="placeholder_description">Ambil foto atau pilih gambar buah (Apel, Nanas, Pepaya, Jambu, atau Jeruk) untuk melihat hasil klasifikasi.</string>
+    <string name="btn_take_photo">Kamera</string>
+    <string name="btn_pick_gallery">Galeri</string>
+    <string name="confidence_format">Tingkat keyakinan: %1$d%%</string>
+    <string name="unrecognized_fruit">Buah Tidak Dikenali</string>
+    <string name="unrecognized_description">Keyakinan model rendah (%1$d%%). Pastikan foto fokus ke buah Apel, Nanas, Pepaya, Jambu, atau Jeruk dengan pencahayaan cukup.</string>
+    <string name="error_camera_unavailable">Aplikasi kamera tidak tersedia di perangkat ini.</string>
+    <string name="error_camera_permission_denied">Izin kamera diperlukan untuk mengambil foto buah.</string>
+    <string name="error_load_image">Gagal memuat gambar yang dipilih.</string>
+    <string name="error_classify_image">Gagal memproses klasifikasi gambar.</string>
+    <string name="image_preview_desc">Pratinjau gambar buah</string>
+
+    <string name="fruit_apel_name">APEL</string>
+    <string name="fruit_apel_benefits">Menjaga kesehatan pencernaan, menurunkan risiko penyakit jantung, meningkatkan kesehatan otak, dan mengurangi risiko kanker.</string>
+    <string name="fruit_apel_side_effects">Menyebabkan berat badan sulit turun, merusak gigi, dan membuat gula darah naik turun.</string>
+
+    <string name="fruit_nanas_name">NANAS</string>
+    <string name="fruit_nanas_benefits">Meningkatkan daya tahan tubuh, menjaga kesehatan tulang, membantu penyembuhan luka pasca operasi, dan menurunkan asam urat.</string>
+    <string name="fruit_nanas_side_effects">Membuat perut kembung, memicu gejala maag, dan menyebabkan lidah gatal dan panas.</string>
+
+    <string name="fruit_pepaya_name">PEPAYA</string>
+    <string name="fruit_pepaya_benefits">Melancarkan pencernaan, meningkatkan kesehatan kulit, mengurangi peradangan, dan meningkatkan fungsi ginjal.</string>
+    <string name="fruit_pepaya_side_effects">Dapat merusak kerongkongan, menimbulkan efek pencahar seperti sakit perut dan diare, serta dapat memicu perut kembung.</string>
+
+    <string name="fruit_jambu_name">JAMBU</string>
+    <string name="fruit_jambu_benefits">Mengatur tekanan darah, menyehatkan kulit, membantu mengendalikan gula darah, dan menyegarkan napas.</string>
+    <string name="fruit_jambu_side_effects">Dapat mengganggu kinerja obat diabetes pada penderita diabetes dan potensi menyebabkan radang usus buntu.</string>
+
+    <string name="fruit_jeruk_name">JERUK</string>
+    <string name="fruit_jeruk_benefits">Meningkatkan sistem imun, menurunkan kolesterol, mengurangi risiko batu ginjal, dan mendukung kesehatan kulit.</string>
+    <string name="fruit_jeruk_side_effects">Memperburuk gejala penyakit GERD serta dapat menyebabkan masalah pencernaan dan memicu reaksi alergi pada beberapa orang.</string>
 </resources>

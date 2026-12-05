@@ -1,144 +1,403 @@
-
-
 package app.ij.mlwithtensorflowlite;
 
-import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
-
 import android.Manifest;
-import android.annotation.SuppressLint;
-import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.media.ThumbnailUtils;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.provider.MediaStore;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import org.tensorflow.lite.DataType;
 import org.tensorflow.lite.support.tensorbuffer.TensorBuffer;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 import app.ij.mlwithtensorflowlite.ml.Model;
 
 public class MainActivity extends AppCompatActivity {
 
-    TextView result, benefits, sideEffects;
-    ImageView imageView;
-    Button picture;
-    int imageSize = 224;
+    private static final String TAG = "MainActivity";
+    private static final String STATE_PHOTO_URI = "state_photo_uri";
+    private static final String STATE_PHOTO_PATH = "state_photo_path";
+    private static final String CAPTURE_DIR_NAME = "images";
+    private static final int MAX_DECODE_SIZE = 512;
 
-    @SuppressLint("MissingInflatedId")
+    private TextView resultView;
+    private TextView confidenceView;
+    private TextView benefitsView;
+    private TextView sideEffectsView;
+    private ImageView imageView;
+
+    private FruitClassifier.FruitInfo[] fruitCatalog;
+    @Nullable
+    private Uri pendingPhotoUri;
+    @Nullable
+    private String pendingPhotoPath;
+
+    private final ActivityResultLauncher<String> cameraPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                if (Boolean.TRUE.equals(isGranted)) {
+                    openCamera();
+                } else {
+                    showToast(R.string.error_camera_permission_denied);
+                }
+            });
+
+    private final ActivityResultLauncher<Uri> takePictureLauncher =
+            registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
+                if (Boolean.TRUE.equals(success) && pendingPhotoUri != null) {
+                    handleSelectedImage(pendingPhotoUri, pendingPhotoPath);
+                }
+            });
+
+    private final ActivityResultLauncher<String> galleryPickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) {
+                    handleSelectedImage(uri, null);
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        result = findViewById(R.id.result);
-        benefits = findViewById(R.id.benefits); // Added for showing benefits
-        sideEffects = findViewById(R.id.sideEffects); // Added for showing side effects
-        imageView = findViewById(R.id.imageView);
-        picture = findViewById(R.id.button);
-
-        picture.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                // Launch camera if we have permission
-                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    Intent cameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-                    startActivityForResult(cameraIntent, 1);
-                } else {
-                    //Request camera permission if we don't have it.
-                    requestPermissions(new String[]{Manifest.permission.CAMERA}, 100);
-                }
-            }
-        });
-    }
-
-    public void classifyImage(Bitmap image){
-        try {
-            Model model = Model.newInstance(getApplicationContext());
-
-            // Creates inputs for reference.
-            TensorBuffer inputFeature0 = TensorBuffer.createFixedSize(new int[]{1, 224, 224, 3}, DataType.FLOAT32);
-            ByteBuffer byteBuffer = ByteBuffer.allocateDirect(4 * imageSize * imageSize * 3);
-            byteBuffer.order(ByteOrder.nativeOrder());
-
-            // get 1D array of 224 * 224 pixels in image
-            int [] intValues = new int[imageSize * imageSize];
-            image.getPixels(intValues, 0, image.getWidth(), 0, 0, image.getWidth(), image.getHeight());
-
-            // iterate over pixels and extract R, G, and B values. Add to bytebuffer.
-            int pixel = 0;
-            for(int i = 0; i < imageSize; i++){
-                for(int j = 0; j < imageSize; j++){
-                    int val = intValues[pixel++]; // RGB
-                    byteBuffer.putFloat(((val >> 16) & 0xFF) * (1.f / 255.f));
-                    byteBuffer.putFloat(((val >> 8) & 0xFF) * (1.f / 255.f));
-                    byteBuffer.putFloat((val & 0xFF) * (1.f / 255.f));
-                }
-            }
-
-            inputFeature0.loadBuffer(byteBuffer);
-
-            // Runs model inference and gets result.
-            Model.Outputs outputs = model.process(inputFeature0);
-            TensorBuffer outputFeature0 = outputs.getOutputFeature0AsTensorBuffer();
-
-            float[] confidences = outputFeature0.getFloatArray();
-            // find the index of the class with the biggest confidence.
-            int maxPos = 0;
-            float maxConfidence = 0;
-            for(int i = 0; i < confidences.length; i++){
-                if(confidences[i] > maxConfidence){
-                    maxConfidence = confidences[i];
-                    maxPos = i;
-                }
-            }
-            String[] classes = {"APEL", "NANAS", "PEPAYA", "JAMBU", "JERUK"};
-            String[] benefitsArray = {
-                    "Menjaga kesehatan pencernaan, menurunkan risiko penyakit jantung, meningkatkan kesehatan otak, dan mengurangi risiko kanker.",
-                    "Meningkatkan daya tahan tubuh, menjaga kesehatan tulang, membantu penyembuhan luka pasca operasi, dan menurunkan asam urat.",
-                    "Melancarkan pencernaan, meningkatkan kesehatan kulit, mengurangi peradangan, dan meningkatkan fungsi ginjal.",
-                    "Mengatur tekanan darah, menyehatkan kulit, membantu mengendalikan gula darah, dan menyegarkan napas.",
-                    "Meningkatkan sistem imun, menurunkan kolesterol, mengurangi risiko batu ginjal, dan mendukung kesehatan kulit."
-            };
-            String[] sideEffectsArray = {
-                    "Menyebabkan berat badan sulit turun, merusak gigi, dan membuat gula darah naik turun.",
-                    "Membuat perut kembung, memicu gejala maag, dan menyebabkan lidah gatal dan panas.",
-                    "Dapat merusak kerongkongan, menimbulkan efek pencahar seperti sakit perut dan diare, serta dapat memicu perut kembung.",
-                    "Dapat mengganggu kinerja obat diabetes pada penderita diabetes dan potensi menyebabkan radang usus buntu.",
-                    "Memperburuk gejala penyakit GERD serta dapat menyebabkan masalah pencernaan dan memicu reaksi alergi pada beberapa orang."
-            };
-
-            result.setText(classes[maxPos]);
-            benefits.setText(benefitsArray[maxPos]); // Set the benefits text
-            sideEffects.setText(sideEffectsArray[maxPos]); // Set the side effects text
-
-            // Releases model resources if no longer used.
-            model.close();
-        } catch (IOException e) {
-            // TODO Handle the exception
+        if (savedInstanceState != null) {
+            String savedUri = savedInstanceState.getString(STATE_PHOTO_URI);
+            pendingPhotoUri = savedUri != null ? Uri.parse(savedUri) : null;
+            pendingPhotoPath = savedInstanceState.getString(STATE_PHOTO_PATH);
         }
+
+        resultView = findViewById(R.id.result);
+        confidenceView = findViewById(R.id.confidence);
+        benefitsView = findViewById(R.id.benefits);
+        sideEffectsView = findViewById(R.id.sideEffects);
+        imageView = findViewById(R.id.imageView);
+        Button btnCamera = findViewById(R.id.btnCamera);
+        Button btnGallery = findViewById(R.id.btnGallery);
+
+        fruitCatalog = buildFruitCatalog();
+
+        btnCamera.setOnClickListener(view -> openCameraWithPermissionCheck());
+        btnGallery.setOnClickListener(view -> galleryPickerLauncher.launch("image/*"));
     }
 
     @Override
-    public void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
-        if (requestCode == 1 && resultCode == RESULT_OK) {
-            Bitmap image = (Bitmap) data.getExtras().get("data");
-            int dimension = Math.min(image.getWidth(), image.getHeight());
-            image = ThumbnailUtils.extractThumbnail(image, dimension, dimension);
-            imageView.setImageBitmap(image);
-
-            image = Bitmap.createScaledBitmap(image, imageSize, imageSize, false);
-            classifyImage(image);
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingPhotoUri != null) {
+            outState.putString(STATE_PHOTO_URI, pendingPhotoUri.toString());
         }
-        super.onActivityResult(requestCode, resultCode, data);
+        if (pendingPhotoPath != null) {
+            outState.putString(STATE_PHOTO_PATH, pendingPhotoPath);
+        }
+    }
+
+    private FruitClassifier.FruitInfo[] buildFruitCatalog() {
+        // Order must match the output indices of app/src/main/ml/model.tflite.
+        return new FruitClassifier.FruitInfo[]{
+                new FruitClassifier.FruitInfo(
+                        getString(R.string.fruit_apel_name),
+                        getString(R.string.fruit_apel_benefits),
+                        getString(R.string.fruit_apel_side_effects)
+                ),
+                new FruitClassifier.FruitInfo(
+                        getString(R.string.fruit_nanas_name),
+                        getString(R.string.fruit_nanas_benefits),
+                        getString(R.string.fruit_nanas_side_effects)
+                ),
+                new FruitClassifier.FruitInfo(
+                        getString(R.string.fruit_pepaya_name),
+                        getString(R.string.fruit_pepaya_benefits),
+                        getString(R.string.fruit_pepaya_side_effects)
+                ),
+                new FruitClassifier.FruitInfo(
+                        getString(R.string.fruit_jambu_name),
+                        getString(R.string.fruit_jambu_benefits),
+                        getString(R.string.fruit_jambu_side_effects)
+                ),
+                new FruitClassifier.FruitInfo(
+                        getString(R.string.fruit_jeruk_name),
+                        getString(R.string.fruit_jeruk_benefits),
+                        getString(R.string.fruit_jeruk_side_effects)
+                )
+        };
+    }
+
+    private void openCameraWithPermissionCheck() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            openCamera();
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+        }
+    }
+
+    private void openCamera() {
+        try {
+            File photoFile = createTempImageFile();
+            pendingPhotoPath = photoFile.getAbsolutePath();
+            pendingPhotoUri = FileProvider.getUriForFile(
+                    this,
+                    getPackageName() + ".fileprovider",
+                    photoFile
+            );
+            takePictureLauncher.launch(pendingPhotoUri);
+        } catch (IOException | ActivityNotFoundException e) {
+            Log.e(TAG, "Unable to launch camera", e);
+            showToast(R.string.error_camera_unavailable);
+        }
+    }
+
+    private File createTempImageFile() throws IOException {
+        File imagesDir = new File(getCacheDir(), CAPTURE_DIR_NAME);
+        if (!imagesDir.exists() && !imagesDir.mkdirs()) {
+            throw new IOException("Failed to create cache directory: " + imagesDir);
+        }
+        File[] staleFiles = imagesDir.listFiles();
+        if (staleFiles != null) {
+            for (File file : staleFiles) {
+                if (!file.delete()) {
+                    Log.w(TAG, "Could not delete stale capture file: " + file.getName());
+                }
+            }
+        }
+        return File.createTempFile("capture_", ".jpg", imagesDir);
+    }
+
+    private void handleSelectedImage(@NonNull Uri imageUri, @Nullable String filePath) {
+        try {
+            Bitmap decoded = decodeSampledBitmap(imageUri);
+            if (decoded == null) {
+                showToast(R.string.error_load_image);
+                return;
+            }
+            Bitmap oriented = applyExifOrientation(decoded, imageUri, filePath);
+            Bitmap square = centerCropSquare(oriented);
+            imageView.setImageBitmap(square);
+
+            Bitmap modelInput = Bitmap.createScaledBitmap(
+                    square,
+                    FruitClassifier.IMAGE_SIZE,
+                    FruitClassifier.IMAGE_SIZE,
+                    true
+            );
+            if (modelInput.getConfig() != Bitmap.Config.ARGB_8888) {
+                modelInput = modelInput.copy(Bitmap.Config.ARGB_8888, false);
+            }
+            classifyImage(modelInput);
+        } catch (IOException | SecurityException e) {
+            Log.e(TAG, "Failed to load selected image", e);
+            showToast(R.string.error_load_image);
+        }
+    }
+
+    @Nullable
+    private Bitmap decodeSampledBitmap(@NonNull Uri uri) throws IOException {
+        BitmapFactory.Options boundsOptions = new BitmapFactory.Options();
+        boundsOptions.inJustDecodeBounds = true;
+        try (InputStream boundsStream = getContentResolver().openInputStream(uri)) {
+            if (boundsStream == null) {
+                return null;
+            }
+            BitmapFactory.decodeStream(boundsStream, null, boundsOptions);
+        }
+
+        if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
+            return null;
+        }
+
+        BitmapFactory.Options decodeOptions = new BitmapFactory.Options();
+        decodeOptions.inSampleSize = calculateInSampleSize(boundsOptions, MAX_DECODE_SIZE, MAX_DECODE_SIZE);
+        decodeOptions.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try (InputStream decodeStream = getContentResolver().openInputStream(uri)) {
+            if (decodeStream == null) {
+                return null;
+            }
+            return BitmapFactory.decodeStream(decodeStream, null, decodeOptions);
+        }
+    }
+
+    private static int calculateInSampleSize(
+            BitmapFactory.Options options,
+            int reqWidth,
+            int reqHeight
+    ) {
+        int height = options.outHeight;
+        int width = options.outWidth;
+        int inSampleSize = 1;
+
+        if (height > reqHeight || width > reqWidth) {
+            int halfHeight = height / 2;
+            int halfWidth = width / 2;
+            while ((halfHeight / inSampleSize) >= reqHeight
+                    && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2;
+            }
+        }
+        return inSampleSize;
+    }
+
+    private Bitmap applyExifOrientation(
+            @NonNull Bitmap bitmap,
+            @NonNull Uri imageUri,
+            @Nullable String filePath
+    ) {
+        int orientation = readExifOrientation(imageUri, filePath);
+        Matrix matrix = new Matrix();
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+                matrix.setScale(-1f, 1f);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_180:
+                matrix.setRotate(180f);
+                break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+                matrix.setScale(1f, -1f);
+                break;
+            case ExifInterface.ORIENTATION_TRANSPOSE:
+                matrix.setRotate(90f);
+                matrix.postScale(-1f, 1f);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_90:
+                matrix.setRotate(90f);
+                break;
+            case ExifInterface.ORIENTATION_TRANSVERSE:
+                matrix.setRotate(-90f);
+                matrix.postScale(-1f, 1f);
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_270:
+                matrix.setRotate(270f);
+                break;
+            default:
+                return bitmap;
+        }
+        return Bitmap.createBitmap(
+                bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true
+        );
+    }
+
+    private int readExifOrientation(@NonNull Uri imageUri, @Nullable String filePath) {
+        try {
+            if (filePath != null) {
+                ExifInterface exif = new ExifInterface(filePath);
+                return exif.getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                );
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try (InputStream stream = getContentResolver().openInputStream(imageUri)) {
+                    if (stream != null) {
+                        ExifInterface exif = new ExifInterface(stream);
+                        return exif.getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                        );
+                    }
+                }
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "Unable to read EXIF orientation", e);
+        }
+        return ExifInterface.ORIENTATION_NORMAL;
+    }
+
+    private static Bitmap centerCropSquare(@NonNull Bitmap source) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        if (width == height) {
+            return source;
+        }
+        int dimension = Math.min(width, height);
+        int xOffset = (width - dimension) / 2;
+        int yOffset = (height - dimension) / 2;
+        return Bitmap.createBitmap(source, xOffset, yOffset, dimension, dimension);
+    }
+
+    public void classifyImage(@NonNull Bitmap image) {
+        Model model = null;
+        try {
+            model = Model.newInstance(getApplicationContext());
+
+            TensorBuffer inputFeature0 = TensorBuffer.createFixedSize(
+                    new int[]{1, FruitClassifier.IMAGE_SIZE, FruitClassifier.IMAGE_SIZE, 3},
+                    DataType.FLOAT32
+            );
+            int[] intValues = new int[FruitClassifier.IMAGE_SIZE * FruitClassifier.IMAGE_SIZE];
+            image.getPixels(
+                    intValues, 0, image.getWidth(), 0, 0, image.getWidth(), image.getHeight()
+            );
+
+            ByteBuffer byteBuffer = FruitClassifier.pixelsToFloatBuffer(
+                    intValues,
+                    FruitClassifier.IMAGE_SIZE
+            );
+            inputFeature0.loadBuffer(byteBuffer);
+
+            Model.Outputs outputs = model.process(inputFeature0);
+            TensorBuffer outputFeature0 = outputs.getOutputFeature0AsTensorBuffer();
+
+            FruitClassifier.ClassificationResult classification =
+                    FruitClassifier.interpretConfidences(
+                            outputFeature0.getFloatArray(),
+                            fruitCatalog,
+                            FruitClassifier.DEFAULT_CONFIDENCE_THRESHOLD
+                    );
+            renderResult(classification);
+        } catch (IOException e) {
+            Log.e(TAG, "Failed to classify image", e);
+            showToast(R.string.error_classify_image);
+        } finally {
+            if (model != null) {
+                model.close();
+            }
+        }
+    }
+
+    private void renderResult(@NonNull FruitClassifier.ClassificationResult classification) {
+        confidenceView.setVisibility(View.VISIBLE);
+        confidenceView.setText(
+                getString(R.string.confidence_format, classification.getConfidencePercent())
+        );
+
+        if (classification.isRecognized() && classification.getFruitInfo() != null) {
+            FruitClassifier.FruitInfo info = classification.getFruitInfo();
+            resultView.setText(info.getName());
+            benefitsView.setText(info.getBenefits());
+            sideEffectsView.setText(info.getSideEffects());
+        } else {
+            resultView.setText(R.string.unrecognized_fruit);
+            benefitsView.setText(
+                    getString(R.string.unrecognized_description, classification.getConfidencePercent())
+            );
+            sideEffectsView.setText("-");
+        }
+    }
+
+    private void showToast(@StringRes int messageResId) {
+        Toast.makeText(this, messageResId, Toast.LENGTH_SHORT).show();
     }
 }
